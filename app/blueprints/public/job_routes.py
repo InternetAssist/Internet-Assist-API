@@ -4,13 +4,22 @@ import logging
 from pathlib import Path
 from uuid import uuid4
 
-from flask import request
+from datetime import datetime, timedelta, timezone
+
+from flask import current_app, request
 
 log = logging.getLogger(__name__)
 from flask_smorest import Blueprint
 from werkzeug.utils import secure_filename
 
 _ALLOWED_CV_EXTENSIONS = {'.pdf', '.doc', '.docx'}
+# File signatures: the bytes must really be the type the extension claims
+# (the CV is attached to an internal email and opened by staff).
+_CV_SIGNATURES = {
+    '.pdf':  (b'%PDF-',),
+    '.doc':  (b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1',),
+    '.docx': (b'PK\x03\x04',),
+}
 
 from app.extensions import db, limiter
 from app.models.job_application import JobApplication
@@ -40,6 +49,19 @@ def create_job(payload):
     if is_spam:
         return envelope(data={'id': uuid4().hex, 'status': 'new'}, status=201)
 
+    # Bound the CVs stored per day: each one is kept on disk until an admin
+    # deletes it, so unlimited submissions could fill the server's disk.
+    cap = current_app.config.get('JOB_APPLICATIONS_DAILY_CAP', 50)
+    since = datetime.now(timezone.utc) - timedelta(days=1)
+    if cap > 0 and JobApplication.query.filter(JobApplication.created_at >= since).count() >= cap:
+        log.warning('Job application daily cap reached (%s)', cap)
+        return error_envelope(
+            'too_many_applications',
+            'We are receiving a very high number of applications right now. Please email your CV to us instead.',
+            None,
+            429,
+        )
+
     upload = request.files.get('cv')
     if not upload or not upload.filename:
         return error_envelope('cv_required', 'Please attach your CV.', None, 422)
@@ -48,8 +70,11 @@ def create_job(payload):
     if ext not in _ALLOWED_CV_EXTENSIONS:
         return error_envelope('invalid_file', 'CV must be a PDF, DOC, or DOCX file.', None, 422)
     cv_original_name = secure_filename(upload.filename)
+    cv_bytes = upload.read()
+    if not cv_bytes.startswith(_CV_SIGNATURES[ext]):
+        return error_envelope('invalid_file', 'CV must be a PDF, DOC, or DOCX file.', None, 422)
     try:
-        cv_file_name = save_document(upload.read(), ext)
+        cv_file_name = save_document(cv_bytes, ext)
     except Exception as exc:
         log.error('CV save failed for applicant %s: %s', payload.get('email'), exc, exc_info=True)
         cv_file_name = None

@@ -6,6 +6,10 @@ from app.models.project import SERVICE_TYPES
 
 from .base import BaseSchema
 
+# Links shown on the public site must be web links: a 'javascript:' URL in
+# project_url would run in visitors' browsers (React 18 doesn't block it).
+_HTTP_URL = validate.Regexp(r'^(https?://\S+)?$', error='Must be an http(s) URL.')
+
 
 class PaginationQuerySchema(BaseSchema):
     page = fields.Integer(load_default=1, validate=validate.Range(min=1))
@@ -35,8 +39,8 @@ class ProjectCreateSchema(BaseSchema):
     outcome   = fields.String(load_default=None, allow_none=True)
     tags        = fields.List(fields.String(), load_default=list)
     service_type = fields.String(required=True, validate=validate.OneOf(SERVICE_TYPES))
-    image_url   = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=1024))
-    project_url = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=1024))
+    image_url   = fields.String(load_default=None, allow_none=True, validate=[validate.Length(max=1024), _HTTP_URL])
+    project_url = fields.String(load_default=None, allow_none=True, validate=[validate.Length(max=1024), _HTTP_URL])
     status      = fields.String(load_default=None, allow_none=True, validate=validate.OneOf(['draft', 'published']))
 
 
@@ -55,8 +59,8 @@ class ProjectPatchSchema(Schema):
     outcome   = fields.String(load_default=None, allow_none=True)
     tags        = fields.List(fields.String(), load_default=None, allow_none=True)
     service_type = fields.String(load_default=None, allow_none=True, validate=validate.OneOf(SERVICE_TYPES))
-    image_url   = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=1024))
-    project_url = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=1024))
+    image_url   = fields.String(load_default=None, allow_none=True, validate=[validate.Length(max=1024), _HTTP_URL])
+    project_url = fields.String(load_default=None, allow_none=True, validate=[validate.Length(max=1024), _HTTP_URL])
     status      = fields.String(load_default=None, allow_none=True, validate=validate.OneOf(['draft', 'published']))
 
 
@@ -67,7 +71,7 @@ class BlogPostCreateSchema(BaseSchema):
     body        = fields.String(required=True, validate=validate.Length(min=10))
     author_name = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=150))
     tags        = fields.List(fields.String(), load_default=list)
-    cover_image_url = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=1024))
+    cover_image_url = fields.String(load_default=None, allow_none=True, validate=[validate.Length(max=1024), _HTTP_URL])
     status      = fields.String(load_default=None, allow_none=True, validate=validate.OneOf(['draft', 'published']))
 
 
@@ -83,7 +87,7 @@ class BlogPostPatchSchema(Schema):
     body        = fields.String(load_default=None, allow_none=True)
     author_name = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=150))
     tags        = fields.List(fields.String(), load_default=None, allow_none=True)
-    cover_image_url = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=1024))
+    cover_image_url = fields.String(load_default=None, allow_none=True, validate=[validate.Length(max=1024), _HTTP_URL])
     status      = fields.String(load_default=None, allow_none=True, validate=validate.OneOf(['draft', 'published']))
 
 

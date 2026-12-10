@@ -1,9 +1,19 @@
 from __future__ import annotations
 
 import os
+import re
 import tempfile
 from datetime import timedelta
 from pathlib import Path
+
+
+# Values that must never be used as production secrets (.env.example
+# placeholders and the dev fallback).
+_PLACEHOLDER_SECRETS = {
+    'dev-only-insecure-key-change-in-production', 'change-me', 'change-me-jwt',
+    'changeme', 'secret', 'jwt-secret', 'your-secret-key',
+}
+_EXACT_ORIGIN = re.compile(r'https://[a-z0-9.-]+(:[0-9]{1,5})?')
 
 
 class BaseConfig:
@@ -49,7 +59,9 @@ class BaseConfig:
     # header on every non-GET /admin request (app/__init__.py) -- a plain
     # cross-site HTML form can't set it. flask-jwt-extended's double-submit
     # CSRF can't work here: the frontend can't read a cookie set on api.ia.uk.
-    _is_production = os.getenv('APP_ENV', 'development') == 'production'
+    # Lower-cased exactly as create_app() does, so 'Production' can't select
+    # ProductionConfig while leaving the cookie flags in development mode.
+    _is_production = os.getenv('APP_ENV', 'development').strip().lower() == 'production'
     JWT_TOKEN_LOCATION = ['headers', 'cookies']
     JWT_COOKIE_SECURE = _is_production
     JWT_COOKIE_SAMESITE = 'None' if _is_production else 'Lax'
@@ -61,7 +73,7 @@ class BaseConfig:
 
     # Dev-only fallback so a fresh clone works without an .env — production
     # must set CORS_ORIGINS explicitly (enforced by ProductionConfig.validate).
-    _default_cors_origins = '' if _is_production else 'http://localhost:5173,https://internet-assist.vercel.app'
+    _default_cors_origins = '' if _is_production else 'http://localhost:5173,http://localhost:8080'
     CORS_ORIGINS = [
         origin.strip()
         for origin in os.getenv('CORS_ORIGINS', _default_cors_origins).split(',')
@@ -73,6 +85,26 @@ class BaseConfig:
     # installer upload (NinjaOne MSIs etc, often 50MB+) raises its own limit
     # per-request instead -- see upload_company_file in admin/routes.py.
     MAX_CONTENT_LENGTH = 10 * 1024 * 1024
+
+    # Public base URL of this API, used for absolute links in emails and API
+    # responses (email logo, blog/project image URLs). Built from config, not
+    # from the request's Host / X-Forwarded-Host, which a client can set.
+    PUBLIC_API_URL = os.getenv('PUBLIC_API_URL', 'https://api.ia.uk' if _is_production else '').rstrip('/')
+
+    # Number of reverse proxies in front of the app that set X-Forwarded-*.
+    # 1 = one proxy (CloudPanel nginx) that overwrites/appends them. Set 0 when
+    # the app is reached directly or through a proxy that passes the client's
+    # headers through unchanged (IIS HttpPlatformHandler does not set them),
+    # otherwise clients can spoof their IP for rate limits and audit logs.
+    TRUSTED_PROXY_COUNT = int(os.getenv('TRUSTED_PROXY_COUNT', '1'))
+
+    # How often (seconds) an admin's Entra app role is re-checked while their
+    # session is in use, so removing the role or disabling the account ends
+    # access within minutes instead of at token expiry. 0 disables re-checks.
+    ADMIN_ROLE_RECHECK_SECONDS = int(os.getenv('ADMIN_ROLE_RECHECK_SECONDS', '300'))
+
+    # Accepted job applications per rolling 24 hours (bounds stored CVs).
+    JOB_APPLICATIONS_DAILY_CAP = int(os.getenv('JOB_APPLICATIONS_DAILY_CAP', '50'))
     JSON_SORT_KEYS = False
     APPINSIGHTS_CONNECTION_STRING = os.getenv('APPINSIGHTS_CONNECTION_STRING', '')
 
@@ -140,6 +172,7 @@ class TestingConfig(BaseConfig):
     SQLALCHEMY_DATABASE_URI = os.getenv('DATABASE_URL', 'sqlite:///:memory:')
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=5)
     RATELIMIT_STORAGE_URI = 'memory://'
+    ADMIN_ROLE_RECHECK_SECONDS = 0  # no Graph calls in tests
     WTF_CSRF_ENABLED = False
 
 
@@ -148,17 +181,23 @@ class ProductionConfig(BaseConfig):
     SQLALCHEMY_DATABASE_URI = BaseConfig.database_url()
     SESSION_COOKIE_SECURE   = True
     SESSION_COOKIE_HTTPONLY = True
-    # Disable Swagger UI in production — docs endpoint must not be publicly reachable
+    # Disable Swagger UI *and* the raw /openapi.json in production -- the docs
+    # endpoint must not be publicly reachable (the spec lists every admin route).
     OPENAPI_SWAGGER_UI_PATH = None
+    OPENAPI_URL_PREFIX = None
 
     @classmethod
     def validate(cls) -> None:
         """Fail fast if required production secrets are missing or still set to defaults."""
-        insecure_key = 'dev-only-insecure-key-change-in-production'
-        if not os.getenv('SECRET_KEY') or os.getenv('SECRET_KEY') == insecure_key:
-            raise RuntimeError('SECRET_KEY must be set to a strong random value in production')
-        if not os.getenv('JWT_SECRET_KEY'):
-            raise RuntimeError('JWT_SECRET_KEY must be set in production')
+        # JWT_SECRET_KEY signs admin tokens (HS256): anyone who knows it can
+        # mint an admin session, so refuse known placeholders and short keys.
+        for name in ('SECRET_KEY', 'JWT_SECRET_KEY'):
+            value = os.getenv(name, '')
+            if not value or value.strip().lower() in _PLACEHOLDER_SECRETS or len(value) < 32:
+                raise RuntimeError(
+                    f'{name} must be a random value of at least 32 characters in production '
+                    '(e.g. python -c "import secrets; print(secrets.token_urlsafe(48))")'
+                )
         if not os.getenv('MEDIA_ENCRYPTION_KEY'):
             raise RuntimeError('MEDIA_ENCRYPTION_KEY must be set in production')
         if not os.getenv('DATABASE_URL'):
@@ -169,6 +208,12 @@ class ProductionConfig(BaseConfig):
             raise RuntimeError('FRONTEND_URL must be set in production')
         if 'localhost' in os.getenv('CORS_ORIGINS', '') or 'localhost' in os.getenv('FRONTEND_URL', ''):
             raise RuntimeError('CORS_ORIGINS/FRONTEND_URL must not contain localhost in production')
+        # flask-cors treats any entry with regex characters ('*', '.*', ...) as
+        # an unanchored pattern and reflects matching origins *with
+        # credentials*, so only exact https origins are allowed.
+        for origin in cls.CORS_ORIGINS:
+            if not _EXACT_ORIGIN.fullmatch(origin):
+                raise RuntimeError(f'CORS_ORIGINS entry {origin!r} must be an exact origin like https://ia.uk')
 
 
 config_by_name = {

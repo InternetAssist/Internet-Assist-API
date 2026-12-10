@@ -36,6 +36,7 @@ from app.services.ms_auth_service import (
     build_auth_flow, complete_auth_flow, get_profile_details, get_profile_photo, has_admin_app_role,
 )
 from app.utils.decorators import roles_required
+from app.utils.urls import public_api_base
 from app.utils.response import envelope
 
 blp = Blueprint('admin', __name__, description='Admin APIs')
@@ -75,7 +76,11 @@ def microsoft_callback():
     if not flow:
         return redirect(f'{frontend_url}/auth?error=session_expired')
 
-    result = complete_auth_flow(flow, request.args)
+    try:
+        result = complete_auth_flow(flow, request.args)
+    except ValueError:
+        # msal raises on a state mismatch (stale or forged callback).
+        result = {'error': 'state_mismatch'}
     if 'error' in result:
         log_audit_action(
             actor_user_id=None,
@@ -478,13 +483,19 @@ def download_job_cv(job_id):
 
     data, mime = doc
     ext = _Path(job.cv_blob_url).suffix
-    safe_name = f"cv_{job.full_name.replace(' ', '_')}_{job_id[:8]}{ext}"
+    # full_name is applicant-supplied: keep the quoted ASCII filename to safe
+    # characters (a '"' could otherwise end it early and choose the saved
+    # name/extension), and give the real name via RFC 6266 filename*.
+    from urllib.parse import quote as _quote
+    ascii_name = re.sub(r'[^A-Za-z0-9_-]+', '_', job.full_name).strip('_')[:80] or 'applicant'
+    safe_name = f"cv_{ascii_name}_{job_id[:8]}{ext}"
+    utf8_name = _quote(f"cv_{job.full_name.strip()}_{job_id[:8]}{ext}".replace('/', '_').replace('\\', '_'), safe='')
     log_audit_action(actor_user_id=g.current_user.id, action='admin_download_cv', entity='job_application', entity_id=job_id, ip=request.remote_addr)
     return Response(
         data,
         status=200,
         mimetype=mime,
-        headers={'Content-Disposition': f'attachment; filename="{safe_name}"'},
+        headers={'Content-Disposition': f"attachment; filename=\"{safe_name}\"; filename*=UTF-8''{utf8_name}"},
     )
 
 
@@ -627,9 +638,7 @@ def _project_image_url(p: Project) -> str | None:
         # set X-Forwarded-Proto, so request.host_url reports http even when the
         # public site is HTTPS-only. Force the scheme in production instead of
         # trusting proxy headers that aren't actually being sent.
-        host = request.host_url.split('://', 1)[-1].rstrip('/')
-        scheme = 'https' if current_app.config.get('APP_ENV') == 'production' else request.scheme
-        return f"{scheme}://{host}/media/projects/{p.image_file_id}"
+        return f"{public_api_base()}/media/projects/{p.image_file_id}"
     return p.image_url or None
 
 
@@ -804,9 +813,7 @@ def _unique_slug(base_slug: str, exclude_id: str | None = None) -> str:
 
 def _blog_cover_image_url(p: BlogPost) -> str | None:
     if p.cover_image_file_id:
-        host = request.host_url.split('://', 1)[-1].rstrip('/')
-        scheme = 'https' if current_app.config.get('APP_ENV') == 'production' else request.scheme
-        return f"{scheme}://{host}/media/blog/{p.cover_image_file_id}"
+        return f"{public_api_base()}/media/blog/{p.cover_image_file_id}"
     return p.cover_image_url or None
 
 

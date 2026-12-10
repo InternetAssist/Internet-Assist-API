@@ -30,8 +30,12 @@ def create_app() -> Flask:
     if env == 'production':
         # Fail fast if required secrets are missing or insecure
         config_class.validate()
-        # Trust 1 proxy hop so rate limiting uses real client IP
-        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+        # Trust exactly the configured number of proxy hops (see
+        # TRUSTED_PROXY_COUNT) so rate limiting and audit logs use the real
+        # client IP; 0 trusts no X-Forwarded-* headers at all.
+        hops = app.config['TRUSTED_PROXY_COUNT']
+        if hops > 0:
+            app.wsgi_app = ProxyFix(app.wsgi_app, x_for=hops, x_proto=hops, x_host=hops)
 
     db.init_app(app)
     migrate.init_app(app, db)
@@ -62,10 +66,12 @@ def create_app() -> Flask:
         # would attach the cookie. A custom header can't be added by a plain
         # form, and adding one from script forces a CORS preflight that the
         # origin allowlist rejects. Bearer-token callers aren't exposed to
-        # CSRF, so they're exempt.
+        # CSRF, so they're exempt -- but only a real Bearer token: any other
+        # Authorization value (Basic/NTLM a browser may attach by itself) is
+        # ignored by the JWT check, which then falls back to the cookie.
         if request.method in _SAFE_METHODS or not request.path.startswith('/admin'):
             return None
-        if request.headers.get('Authorization'):
+        if request.headers.get('Authorization', '').startswith('Bearer '):
             return None
         if request.headers.get('X-Requested-With') != 'XMLHttpRequest':
             return error_envelope('csrf_failed', 'Missing X-Requested-With header', None, 403)

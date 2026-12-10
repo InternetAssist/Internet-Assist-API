@@ -107,8 +107,6 @@ az webapp config appsettings set \
     SECRET_KEY="$SECRET_KEY" \
     JWT_SECRET_KEY="$JWT_SECRET_KEY" \
     CORS_ORIGINS="${CORS_ORIGINS:-https://${APP_NAME}.azurewebsites.net}" \
-    INITIAL_ADMIN_EMAIL="${INITIAL_ADMIN_EMAIL:-admin@internetassist.co.uk}" \
-    INITIAL_ADMIN_PASSWORD="${INITIAL_ADMIN_PASSWORD:-ChangeMe123!}" \
     PUBLIC_CONTACT_EMAIL="${PUBLIC_CONTACT_EMAIL:-enquiries@internetassist.co.uk}" \
     PUBLIC_CONTACT_PHONE="${PUBLIC_CONTACT_PHONE:-01621 840014}" \
     GRAPH_TENANT_ID="${GRAPH_TENANT_ID:-}" \
@@ -159,7 +157,6 @@ echo ""
 echo "  App URL   : $APP_URL"
 echo "  Health    : $APP_URL/healthz"
 echo "  Docs      : $APP_URL/docs"
-echo "  Admin     : $INITIAL_ADMIN_EMAIL / $INITIAL_ADMIN_PASSWORD"
 echo ""
 warn "Azure is still building. Wait ~3 min then check /healthz"
 warn "After confirming live, keep CORS_ORIGINS set to both the Azure API and your frontend domain(s)."
