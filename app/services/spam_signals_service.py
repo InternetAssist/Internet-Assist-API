@@ -54,9 +54,9 @@ def is_tor_exit_node(ip: str | None) -> bool:
     return ip in _tor_cache['ips']
 
 
-def has_excessive_links(text: str | None) -> bool:
+def has_excessive_links(*texts: str | None) -> bool:
     """Classic, low-false-positive spam signal -- real enquiries don't come
-    stuffed with links; SEO/pharma/casino spam almost always does."""
-    if not text:
-        return False
-    return len(_URL_RE.findall(text)) > _MAX_LINKS
+    stuffed with links; SEO/pharma/casino spam almost always does. Counts
+    across every field given (name and company too: they appear in the
+    confirmation email, so links there must count)."""
+    return sum(len(_URL_RE.findall(t)) for t in texts if t) > _MAX_LINKS

@@ -44,7 +44,7 @@ def create_job(payload):
         payload.get('website')
         or verdict == BOT
         or is_tor_exit_node(request.remote_addr)
-        or has_excessive_links(payload.get('cover_letter'))
+        or has_excessive_links(payload.get('cover_letter'), payload.get('full_name'), payload.get('position'), payload.get('phone'))
     )
     if is_spam:
         return envelope(data={'id': uuid4().hex, 'status': 'new'}, status=201)

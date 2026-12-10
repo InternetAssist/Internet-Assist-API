@@ -18,6 +18,7 @@ _recaptcha_token = fields.String(load_default='', allow_none=True, validate=vali
 
 
 class ContactCreateSchema(BaseSchema):
+    single_line_fields = ('name', 'email', 'phone', 'company')
     name = fields.String(required=True, validate=validate.Length(min=2, max=200))
     email = fields.Email(required=True)
     phone = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=50))
@@ -28,6 +29,7 @@ class ContactCreateSchema(BaseSchema):
 
 
 class QuoteCreateSchema(BaseSchema):
+    single_line_fields = ('name', 'email', 'phone', 'company', 'team_size', 'timeline')
     name = fields.String(required=True, validate=validate.Length(min=2, max=200))
     email = fields.Email(required=True)
     phone = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=50))
@@ -45,6 +47,7 @@ class QuoteCreateSchema(BaseSchema):
 
 
 class JobApplicationFormSchema(BaseSchema):
+    single_line_fields = ('fullName', 'email', 'phone', 'position')
     full_name = fields.String(required=True, data_key='fullName', validate=validate.Length(min=2, max=200))
     email = fields.Email(required=True)
     phone = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=50))
@@ -60,6 +63,7 @@ class JobApplicationFormSchema(BaseSchema):
 
 
 class RemoteSupportRequestSchema(BaseSchema):
+    single_line_fields = ('name', 'email', 'phone')
     name = fields.String(required=True, validate=validate.Length(min=2, max=200))
     email = fields.Email(required=True)
     phone = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=50))

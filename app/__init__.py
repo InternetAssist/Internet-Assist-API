@@ -33,6 +33,11 @@ def create_app() -> Flask:
         # Trust exactly the configured number of proxy hops (see
         # TRUSTED_PROXY_COUNT) so rate limiting and audit logs use the real
         # client IP; 0 trusts no X-Forwarded-* headers at all.
+        for key in ('MEDIA_UPLOAD_DIR', 'SITE_SETTINGS_DIR'):
+            if not os.getenv(key):
+                app.logger.warning(
+                    '%s is not set: using the system temp folder, which the OS may clean '
+                    '(uploaded CVs/images and settings could be lost). Set it in .env.', key)
         hops = app.config['TRUSTED_PROXY_COUNT']
         if hops > 0:
             app.wsgi_app = ProxyFix(app.wsgi_app, x_for=hops, x_proto=hops, x_host=hops)

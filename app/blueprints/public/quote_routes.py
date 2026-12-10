@@ -28,7 +28,7 @@ def create_quote(payload):
         payload.get('website')
         or verdict == BOT
         or is_tor_exit_node(request.remote_addr)
-        or has_excessive_links(payload.get('details'))
+        or has_excessive_links(payload.get('details'), payload.get('name'), payload.get('company'), payload.get('phone'), payload.get('timeline'))
     )
     if is_spam:
         return envelope(data={'id': uuid4().hex, 'status': 'pending', 'ticket_ref': None}, status=201)

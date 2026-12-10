@@ -136,7 +136,7 @@ def admin_data_cleanup_counts():
 def admin_data_cleanup():
     payload = request.get_json(silent=True) or {}
     targets = payload.get('targets')
-    if not isinstance(targets, list) or not targets or any(t not in data_cleanup.TARGETS for t in targets):
+    if not isinstance(targets, list) or not targets or any(not isinstance(t, str) or t not in data_cleanup.TARGETS for t in targets):
         return envelope(error={'code': 'invalid', 'message': 'targets must be a non-empty list of '
                                f'{list(data_cleanup.TARGETS)}', 'details': None}, status=422)
     days, err = _parse_age(payload.get('older_than_days'))
@@ -148,6 +148,15 @@ def admin_data_cleanup():
                                'message': f'Type {data_cleanup.CONFIRM_PHRASE} to confirm', 'details': None}, status=422)
 
     targets = list(dict.fromkeys(targets))
+    # Recorded before deleting: deletions commit in batches, so if the run
+    # fails part-way there is still a record that it was started, and by whom.
+    log_audit_action(
+        actor_user_id=g.current_user.id,
+        action='admin_data_cleanup_started',
+        entity='data_cleanup',
+        diff={'targets': targets, 'older_than_days': days},
+        ip=request.remote_addr,
+    )
     deleted = data_cleanup.delete(targets, days)
     log_audit_action(
         actor_user_id=g.current_user.id,

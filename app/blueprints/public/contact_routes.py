@@ -32,7 +32,7 @@ def create_contact(payload):
         payload.get('website')
         or verdict == BOT
         or is_tor_exit_node(request.remote_addr)
-        or has_excessive_links(payload.get('message'))
+        or has_excessive_links(payload.get('message'), payload.get('name'), payload.get('company'), payload.get('phone'))
     )
     if is_spam:
         return envelope(data={'id': uuid4().hex, 'status': 'new', 'ticket_ref': None}, status=201)

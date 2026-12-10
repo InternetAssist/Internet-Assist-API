@@ -27,6 +27,9 @@ _CONTENT_TYPES = {
 # screenshot output) despite only ever being displayed as small cards —
 # resize/recompress on upload so every visitor doesn't pay that cost.
 _MAX_DIMENSION = 1920
+# Refuse images whose decoded size would use excessive memory (a small file
+# can declare a huge canvas). Pillow raises DecompressionBombError above this.
+Image.MAX_IMAGE_PIXELS = 40_000_000
 _JPEG_QUALITY = 82
 
 # Animated GIFs would break if resized frame-by-frame here — pass through as-is.
@@ -52,11 +55,11 @@ def _optimize_image(data: bytes, ext: str) -> bytes:
             else:
                 return data
             return out.getvalue()
-    except Exception:
-        # If Pillow can't process it for any reason, fall back to the
-        # original bytes rather than blocking the upload.
-        log.warning('Image optimization failed, storing original bytes', exc_info=True)
-        return data
+    except Exception as exc:
+        # Not a decodable image (or too large to decode safely): refuse it
+        # rather than storing and serving bytes nobody has checked.
+        log.warning('Image rejected: could not be decoded', exc_info=True)
+        raise ValueError('Not a valid image') from exc
 
 
 _ALLOWED_DOC_EXTENSIONS = {'.pdf', '.doc', '.docx'}
@@ -101,6 +104,21 @@ def _company_files_dir() -> Path:
     return d
 
 
+def _verify_gif(data: bytes) -> None:
+    """GIFs are stored as-is (resizing breaks animation) but must still be GIFs."""
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            if img.format != 'GIF':
+                raise ValueError('Not a GIF')
+            if img.width * img.height > Image.MAX_IMAGE_PIXELS:
+                raise ValueError('GIF too large')
+            img.verify()
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError('Not a valid image') from exc
+
+
 def save_image(data: bytes, original_ext: str) -> str:
     """Encrypt and persist image bytes. Returns the stored file_name (e.g. 'abc123.jpg')."""
     ext = original_ext.lower()
@@ -108,6 +126,8 @@ def save_image(data: bytes, original_ext: str) -> str:
         raise ValueError(f'Unsupported image type: {ext}')
     if ext in _RESIZABLE_EXTENSIONS:
         data = _optimize_image(data, ext)
+    else:
+        _verify_gif(data)
     file_id   = secrets.token_hex(16)
     file_name = f"{file_id}{ext}"
     enc_path  = _media_dir() / f"{file_name}.enc"

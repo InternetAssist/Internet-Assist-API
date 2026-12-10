@@ -770,6 +770,8 @@ def upload_project_image(project_id):
 
     try:
         file_name = save_image(data, ext)
+    except ValueError:
+        return envelope(error={'code': 'invalid_image', 'message': 'The file is not a valid image (or is too large to process).', 'details': None}, status=422)
     except Exception:
         return envelope(error={'code': 'upload_failed', 'message': 'Failed to store image.', 'details': None}, status=500)
 
@@ -794,7 +796,9 @@ _SLUG_RE = re.compile(r'[^a-z0-9]+')
 
 
 def _slugify(value: str) -> str:
-    slug = _SLUG_RE.sub('-', value.lower()).strip('-')
+    # Capped well under the 255-char column and filename limits: the slug
+    # also becomes a file name in the frontend build (plus a "-N" suffix).
+    slug = _SLUG_RE.sub('-', value.lower()).strip('-')[:100].strip('-')
     return slug or 'post'
 
 
@@ -951,6 +955,8 @@ def upload_blog_cover_image(post_id):
 
     try:
         file_name = save_image(data, ext)
+    except ValueError:
+        return envelope(error={'code': 'invalid_image', 'message': 'The file is not a valid image (or is too large to process).', 'details': None}, status=422)
     except Exception:
         return envelope(error={'code': 'upload_failed', 'message': 'Failed to store image.', 'details': None}, status=500)
 
