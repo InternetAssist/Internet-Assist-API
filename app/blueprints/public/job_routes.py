@@ -18,7 +18,7 @@ from app.schemas.public import JobApplicationFormSchema
 from app.services.audit_service import log_audit_action
 from app.services.email_service import send_ticket_with_attachments, send_confirmation
 from app.services.media_service import save_document, load_document
-from app.services.recaptcha_service import verify_recaptcha
+from app.services.recaptcha_service import BOT, VERIFIED, recaptcha_verdict
 from app.services.spam_signals_service import has_excessive_links, is_tor_exit_node
 from app.utils.response import envelope, error_envelope
 
@@ -30,9 +30,10 @@ blp = Blueprint('public-jobs', __name__, description='Job applications')
 @limiter.limit('5/minute')
 def create_job(payload):
     origin = request.headers.get('Origin') or request.headers.get('Referer')
+    verdict = recaptcha_verdict(payload.get('recaptcha_token'), request.remote_addr, origin)
     is_spam = (
         payload.get('website')
-        or not verify_recaptcha(payload.get('recaptcha_token'), request.remote_addr, origin)
+        or verdict == BOT
         or is_tor_exit_node(request.remote_addr)
         or has_excessive_links(payload.get('cover_letter'))
     )
@@ -80,6 +81,7 @@ def create_job(payload):
             fields=fields,
             cv_file_name=cv_file_name,
             cv_original_name=cv_original_name,
+            confirm_applicant=verdict == VERIFIED,
         )
     except Exception:
         pass
@@ -91,9 +93,10 @@ def create_job(payload):
     return envelope(data={'id': application.id, 'status': application.status}, status=201)
 
 
-def _send_application_emails(*, application_id: str, fields: dict, cv_file_name: str | None, cv_original_name: str | None) -> None:
+def _send_application_emails(*, application_id: str, fields: dict, cv_file_name: str | None, cv_original_name: str | None, confirm_applicant: bool) -> None:
     """HR notification with the CV attached, then the applicant's
-    confirmation. Runs during the applicant's request."""
+    confirmation (only for reCAPTCHA-verified requests, so the form can't be
+    used to send our email to any address). Runs during the applicant's request."""
     try:
         email_attachments = None
         if cv_file_name and cv_original_name:
@@ -110,6 +113,8 @@ def _send_application_emails(*, application_id: str, fields: dict, cv_file_name:
     except Exception:
         log.exception('Job application HR email failed for %s', application_id)
 
+    if not confirm_applicant:
+        return
     send_confirmation(
         ticket_type='job_application',
         recipient_email=fields['Email'],
