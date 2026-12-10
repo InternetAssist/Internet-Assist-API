@@ -31,6 +31,9 @@ def create_ticket(
     """Call the ticket platform and return {'ticket_id': uuid, 'ticket_ref': 'TKT-N'} or None on failure."""
     base_url = current_app.config.get('TICKET_API_URL', '').rstrip('/')
 
+    if not current_app.config.get('TICKET_API_ENABLED'):
+        logger.info('ticket_api_disabled', ticket_type=ticket_type, ticket_id=ticket_id)
+        return None
     if not base_url:
         logger.info('ticket_api_skipped_no_url', ticket_type=ticket_type, ticket_id=ticket_id)
         return None

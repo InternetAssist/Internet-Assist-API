@@ -151,6 +151,9 @@ class BaseConfig:
     PUBLIC_CONTACT_EMAIL = os.getenv('PUBLIC_CONTACT_EMAIL', 'enquiries@ia.uk')
     PUBLIC_CONTACT_PHONE = os.getenv('PUBLIC_CONTACT_PHONE', '01621 840014')
     TICKET_API_URL       = os.getenv('TICKET_API_URL', '')
+    # Off unless explicitly turned on: the ticketing system isn't ready, so
+    # enquiries must not be sent to it even if TICKET_API_URL is set.
+    TICKET_API_ENABLED   = os.getenv('TICKET_API_ENABLED', 'false').strip().lower() in ('1', 'true', 'yes')
 
 
 
