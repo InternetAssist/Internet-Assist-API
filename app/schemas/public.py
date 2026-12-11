@@ -34,14 +34,16 @@ class QuoteCreateSchema(BaseSchema):
     email = fields.Email(required=True)
     phone = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=50))
     company = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=255))
+    # Optional: the free assessment asks only for contact details; services
+    # and project details can be discussed on the call.
     services = fields.List(
         fields.String(validate=validate.Length(max=100)),
-        required=True,
-        validate=validate.Length(min=1),
+        load_default=list,
+        validate=validate.Length(max=20),
     )
     team_size = fields.Integer(load_default=None, allow_none=True, validate=validate.Range(min=1, max=100000))
     timeline = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=255))
-    details = fields.String(required=True, validate=validate.Length(min=10, max=5000))
+    details = fields.String(load_default='', validate=validate.Length(max=5000))
     website = _website_honeypot
     recaptcha_token = _recaptcha_token
 
