@@ -25,7 +25,6 @@ from app.schemas.admin import (
     JobPostingCreateSchema,
     PaginationQuerySchema, PatchStatusSchema, ProjectCreateSchema, ProjectPatchSchema,
 )
-from app.services import background
 from app.services.audit_service import log_audit_action
 from app.services.email_service import send_job_status_update
 from app.services.media_service import (
@@ -37,6 +36,7 @@ from app.services.ms_auth_service import (
     build_auth_flow, complete_auth_flow, get_profile_details, get_profile_photo, has_admin_app_role,
 )
 from app.utils.decorators import roles_required
+from app.utils.urls import public_api_base
 from app.utils.response import envelope
 
 blp = Blueprint('admin', __name__, description='Admin APIs')
@@ -76,7 +76,11 @@ def microsoft_callback():
     if not flow:
         return redirect(f'{frontend_url}/auth?error=session_expired')
 
-    result = complete_auth_flow(flow, request.args)
+    try:
+        result = complete_auth_flow(flow, request.args)
+    except ValueError:
+        # msal raises on a state mismatch (stale or forged callback).
+        result = {'error': 'state_mismatch'}
     if 'error' in result:
         log_audit_action(
             actor_user_id=None,
@@ -418,13 +422,15 @@ def patch_job(payload, job_id):
         ip=request.remote_addr,
     )
     if old_status != new_status:
-        background.submit(
-            send_job_status_update,
-            recipient_email=job.email,
-            recipient_name=job.full_name,
-            position=job.position,
-            new_status=new_status,
-        )
+        try:
+            send_job_status_update(
+                recipient_email=job.email,
+                recipient_name=job.full_name,
+                position=job.position,
+                new_status=new_status,
+            )
+        except Exception:
+            pass
     return envelope(data=_serialize_job(job), status=200)
 
 
@@ -477,13 +483,19 @@ def download_job_cv(job_id):
 
     data, mime = doc
     ext = _Path(job.cv_blob_url).suffix
-    safe_name = f"cv_{job.full_name.replace(' ', '_')}_{job_id[:8]}{ext}"
+    # full_name is applicant-supplied: keep the quoted ASCII filename to safe
+    # characters (a '"' could otherwise end it early and choose the saved
+    # name/extension), and give the real name via RFC 6266 filename*.
+    from urllib.parse import quote as _quote
+    ascii_name = re.sub(r'[^A-Za-z0-9_-]+', '_', job.full_name).strip('_')[:80] or 'applicant'
+    safe_name = f"cv_{ascii_name}_{job_id[:8]}{ext}"
+    utf8_name = _quote(f"cv_{job.full_name.strip()}_{job_id[:8]}{ext}".replace('/', '_').replace('\\', '_'), safe='')
     log_audit_action(actor_user_id=g.current_user.id, action='admin_download_cv', entity='job_application', entity_id=job_id, ip=request.remote_addr)
     return Response(
         data,
         status=200,
         mimetype=mime,
-        headers={'Content-Disposition': f'attachment; filename="{safe_name}"'},
+        headers={'Content-Disposition': f"attachment; filename=\"{safe_name}\"; filename*=UTF-8''{utf8_name}"},
     )
 
 
@@ -626,9 +638,7 @@ def _project_image_url(p: Project) -> str | None:
         # set X-Forwarded-Proto, so request.host_url reports http even when the
         # public site is HTTPS-only. Force the scheme in production instead of
         # trusting proxy headers that aren't actually being sent.
-        host = request.host_url.split('://', 1)[-1].rstrip('/')
-        scheme = 'https' if current_app.config.get('APP_ENV') == 'production' else request.scheme
-        return f"{scheme}://{host}/media/projects/{p.image_file_id}"
+        return f"{public_api_base()}/media/projects/{p.image_file_id}"
     return p.image_url or None
 
 
@@ -760,6 +770,8 @@ def upload_project_image(project_id):
 
     try:
         file_name = save_image(data, ext)
+    except ValueError:
+        return envelope(error={'code': 'invalid_image', 'message': 'The file is not a valid image (or is too large to process).', 'details': None}, status=422)
     except Exception:
         return envelope(error={'code': 'upload_failed', 'message': 'Failed to store image.', 'details': None}, status=500)
 
@@ -784,7 +796,9 @@ _SLUG_RE = re.compile(r'[^a-z0-9]+')
 
 
 def _slugify(value: str) -> str:
-    slug = _SLUG_RE.sub('-', value.lower()).strip('-')
+    # Capped well under the 255-char column and filename limits: the slug
+    # also becomes a file name in the frontend build (plus a "-N" suffix).
+    slug = _SLUG_RE.sub('-', value.lower()).strip('-')[:100].strip('-')
     return slug or 'post'
 
 
@@ -803,9 +817,7 @@ def _unique_slug(base_slug: str, exclude_id: str | None = None) -> str:
 
 def _blog_cover_image_url(p: BlogPost) -> str | None:
     if p.cover_image_file_id:
-        host = request.host_url.split('://', 1)[-1].rstrip('/')
-        scheme = 'https' if current_app.config.get('APP_ENV') == 'production' else request.scheme
-        return f"{scheme}://{host}/media/blog/{p.cover_image_file_id}"
+        return f"{public_api_base()}/media/blog/{p.cover_image_file_id}"
     return p.cover_image_url or None
 
 
@@ -943,6 +955,8 @@ def upload_blog_cover_image(post_id):
 
     try:
         file_name = save_image(data, ext)
+    except ValueError:
+        return envelope(error={'code': 'invalid_image', 'message': 'The file is not a valid image (or is too large to process).', 'details': None}, status=422)
     except Exception:
         return envelope(error={'code': 'upload_failed', 'message': 'Failed to store image.', 'details': None}, status=500)
 

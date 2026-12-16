@@ -34,3 +34,13 @@ media_local/
 
 # macOS
 .DS_Store
+
+# Claude Code local permission settings (may contain personal details)
+.claude/settings.json
+.claude/settings.local.json
+
+# Production data stored inside the app folder (CloudPanel) and logs
+media_storage/
+company_files/
+site-settings/
+logs/

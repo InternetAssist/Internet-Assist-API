@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from flask import g, has_request_context
+
 from app.extensions import db
 from app.logging import logger
 from app.models.audit_log import AuditLog
@@ -15,6 +17,8 @@ def log_audit_action(
     ip: str | None = None,
     request_id: str | None = None,
 ) -> None:
+    if request_id is None and has_request_context():
+        request_id = getattr(g, 'request_id', None)
     entry = AuditLog(
         actor_user_id=actor_user_id,
         action=action,

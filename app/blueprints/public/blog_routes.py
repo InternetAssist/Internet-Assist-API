@@ -1,19 +1,17 @@
 from __future__ import annotations
 
-from flask import current_app, request
 from flask_smorest import Blueprint
 
 from app.models.blog_post import BlogPost
 from app.utils.response import envelope
+from app.utils.urls import public_api_base
 
 blp = Blueprint('public-blog', __name__, description='Public blog posts')
 
 
 def _cover_image_url(p: BlogPost) -> str | None:
     if p.cover_image_file_id:
-        host = request.host_url.split('://', 1)[-1].rstrip('/')
-        scheme = 'https' if current_app.config.get('APP_ENV') == 'production' else request.scheme
-        return f"{scheme}://{host}/media/blog/{p.cover_image_file_id}"
+        return f"{public_api_base()}/media/blog/{p.cover_image_file_id}"
     return p.cover_image_url or None
 
 

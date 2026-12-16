@@ -33,7 +33,11 @@ LOGO_PATH = Path(__file__).parent / 'email_assets' / 'ia-logo.png'
 
 
 def _logo_url() -> str:
-    return f"{request.host_url.rstrip('/')}/assets/email-logo.png"
+    # Configured base URL, not the request Host: a form submitter could
+    # otherwise set Host / X-Forwarded-Host and make our emails load an
+    # image from their own server.
+    from app.utils.urls import public_api_base
+    return f"{public_api_base()}/assets/email-logo.png"
 
 
 def _email_header(title: str) -> str:

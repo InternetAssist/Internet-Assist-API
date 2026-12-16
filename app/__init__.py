@@ -11,9 +11,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from .config import config_by_name
 from .errors import register_error_handlers
 from .extensions import api, cors, db, jwt, limiter, migrate
-from .cli import register_cli
 from .logging import configure_logging
-from .services import monitoring
 from .utils.response import error_envelope
 
 _REQUEST_ID_RE = re.compile(r'^[a-zA-Z0-9\-]{8,36}$')
@@ -32,12 +30,17 @@ def create_app() -> Flask:
     if env == 'production':
         # Fail fast if required secrets are missing or insecure
         config_class.validate()
-        # Trust 1 proxy hop so rate limiting uses real client IP
-        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
-
-    # First, so its timers wrap every other hook -- including requests the
-    # rate limiter rejects.
-    monitoring.init_app(app)
+        # Trust exactly the configured number of proxy hops (see
+        # TRUSTED_PROXY_COUNT) so rate limiting and audit logs use the real
+        # client IP; 0 trusts no X-Forwarded-* headers at all.
+        for key in ('MEDIA_UPLOAD_DIR', 'SITE_SETTINGS_DIR'):
+            if not os.getenv(key):
+                app.logger.warning(
+                    '%s is not set: using the system temp folder, which the OS may clean '
+                    '(uploaded CVs/images and settings could be lost). Set it in .env.', key)
+        hops = app.config['TRUSTED_PROXY_COUNT']
+        if hops > 0:
+            app.wsgi_app = ProxyFix(app.wsgi_app, x_for=hops, x_proto=hops, x_host=hops)
 
     db.init_app(app)
     migrate.init_app(app, db)
@@ -46,11 +49,13 @@ def create_app() -> Flask:
         app,
         resources={r'/*': {'origins': app.config['CORS_ORIGINS']}},
         supports_credentials=True,
+        # Browsers may reuse a preflight answer for a day instead of sending
+        # an extra OPTIONS round trip before each admin/authenticated call.
+        max_age=86400,
     )
     limiter.init_app(app)
     api.init_app(app)
     register_error_handlers(app)
-    register_cli(app)
 
     @app.before_request
     def _bind_request_context():
@@ -66,10 +71,12 @@ def create_app() -> Flask:
         # would attach the cookie. A custom header can't be added by a plain
         # form, and adding one from script forces a CORS preflight that the
         # origin allowlist rejects. Bearer-token callers aren't exposed to
-        # CSRF, so they're exempt.
+        # CSRF, so they're exempt -- but only a real Bearer token: any other
+        # Authorization value (Basic/NTLM a browser may attach by itself) is
+        # ignored by the JWT check, which then falls back to the cookie.
         if request.method in _SAFE_METHODS or not request.path.startswith('/admin'):
             return None
-        if request.headers.get('Authorization'):
+        if request.headers.get('Authorization', '').startswith('Bearer '):
             return None
         if request.headers.get('X-Requested-With') != 'XMLHttpRequest':
             return error_envelope('csrf_failed', 'Missing X-Requested-With header', None, 403)
@@ -110,9 +117,7 @@ def create_app() -> Flask:
             return False
         return TokenBlacklist.is_revoked(jti)
 
-    from app.blueprints.analytics.routes import blp as analytics_blp
     from app.blueprints.media.routes import blp as media_blp
-    from app.blueprints.chat.routes import blp as chat_blp
     from app.blueprints.public.contact_routes import blp as contact_blp
     from app.blueprints.public.quote_routes import blp as quote_blp
     from app.blueprints.public.job_routes import blp as job_blp
@@ -123,10 +128,7 @@ def create_app() -> Flask:
     from app.blueprints.admin.routes import blp as admin_blp
     from app.blueprints.health.routes import blp as health_blp
     from app.blueprints.settings.routes import blp as settings_blp
-    from app.blueprints.ops.routes import blp as ops_blp
 
-    api.register_blueprint(analytics_blp)
-    api.register_blueprint(chat_blp)
     api.register_blueprint(contact_blp)
     api.register_blueprint(quote_blp)
     api.register_blueprint(job_blp)
@@ -138,6 +140,5 @@ def create_app() -> Flask:
     app.register_blueprint(health_blp)
     app.register_blueprint(media_blp)
     app.register_blueprint(settings_blp)
-    app.register_blueprint(ops_blp)
 
     return app

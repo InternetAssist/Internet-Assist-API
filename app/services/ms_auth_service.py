@@ -74,14 +74,20 @@ def has_admin_app_role(user_oid: str) -> bool:
     sp_id = current_app.config['MS_AUTH_SP_ID']
     role_id = current_app.config['MS_AUTH_ADMIN_ROLE_ID']
     token = _graph_app_token()
-    resp = requests.get(
-        f'https://graph.microsoft.com/v1.0/servicePrincipals/{sp_id}/appRoleAssignedTo',
-        headers={'Authorization': f'Bearer {token}'},
-        timeout=15,
-    )
-    resp.raise_for_status()
-    assignments = resp.json().get('value', [])
-    matched = any(a.get('principalId') == user_oid and a.get('appRoleId') == role_id for a in assignments)
+    url = f'https://graph.microsoft.com/v1.0/servicePrincipals/{sp_id}/appRoleAssignedTo?$top=999'
+    matched = False
+    # Follow @odata.nextLink: Graph pages this list, and a holder on a later
+    # page would otherwise be wrongly denied.
+    for _ in range(50):
+        resp = requests.get(url, headers={'Authorization': f'Bearer {token}'}, timeout=15)
+        resp.raise_for_status()
+        body = resp.json()
+        if any(a.get('principalId') == user_oid and a.get('appRoleId') == role_id for a in body.get('value', [])):
+            matched = True
+            break
+        url = body.get('@odata.nextLink')
+        if not url:
+            break
     if not matched:
         logger.info('ms_auth_role_denied', oid=user_oid)
     return matched
