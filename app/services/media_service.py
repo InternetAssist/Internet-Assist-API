@@ -156,6 +156,8 @@ def load_image(file_name: str) -> tuple[bytes, str] | None:
 def delete_image(file_name: str) -> None:
     enc_path = _media_dir() / f"{file_name}.enc"
     enc_path.unlink(missing_ok=True)
+    # and the WebP copy made for browsers, if one was ever served
+    (_media_dir() / f"{file_name}.webp.enc").unlink(missing_ok=True)
 
 
 def save_document(data: bytes, original_ext: str) -> str:
@@ -288,3 +290,57 @@ def open_company_file(file_name: str) -> tuple[Iterator[bytes], str] | None:
 def delete_company_file(file_name: str) -> None:
     enc_path = _company_files_dir() / f"{file_name}.enc"
     enc_path.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------------------
+# WebP copies for browsers that accept them. Older uploads were stored as
+# large PNG/JPEG files (up to ~1.5 MB each); a WebP copy of the same picture is
+# typically a tenth of that. The copy is made on first request, encrypted like
+# the original and kept next to it (`<name>.webp.enc`), so stored originals and
+# database rows are never changed.
+# ---------------------------------------------------------------------------
+_WEBP_SOURCE_EXTENSIONS = {'.png', '.jpg', '.jpeg'}
+_WEBP_MAX_DIMENSION = 1600
+_WEBP_QUALITY = 80
+
+
+def load_image_webp(file_name: str) -> bytes | None:
+    """WebP version of a stored PNG/JPEG image, or None if not applicable.
+
+    Returns None (caller falls back to the original) when the image isn't a
+    PNG/JPEG, can't be decoded, or the WebP wouldn't be smaller."""
+    if Path(file_name).suffix.lower() not in _WEBP_SOURCE_EXTENSIONS:
+        return None
+    cache_path = _media_dir() / f"{file_name}.webp.enc"
+    if cache_path.exists():
+        try:
+            return _fernet().decrypt(cache_path.read_bytes()) or None
+        except Exception:
+            log.warning('Unreadable WebP cache for %s, rebuilding', file_name)
+    original = load_image(file_name)
+    if original is None:
+        return None
+    data, _ = original
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            img.load()
+            if img.width > _WEBP_MAX_DIMENSION or img.height > _WEBP_MAX_DIMENSION:
+                img.thumbnail((_WEBP_MAX_DIMENSION, _WEBP_MAX_DIMENSION), Image.LANCZOS)
+            if img.mode not in ('RGB', 'RGBA'):
+                img = img.convert('RGBA' if 'A' in img.getbands() or img.mode == 'P' else 'RGB')
+            out = io.BytesIO()
+            img.save(out, format='WEBP', quality=_WEBP_QUALITY, method=4)
+            webp = out.getvalue()
+    except Exception:
+        log.warning('WebP conversion failed for %s', file_name, exc_info=True)
+        return None
+    if len(webp) >= len(data):
+        webp = b''  # cache "not worth it" so we don't retry on every request
+    try:
+        tmp = cache_path.with_name(cache_path.name + f'.{secrets.token_hex(4)}.tmp')
+        tmp.write_bytes(_fernet().encrypt(webp))
+        tmp.replace(cache_path)
+    except Exception:
+        log.warning('Could not cache WebP copy of %s', file_name, exc_info=True)
+    return webp or None
+
