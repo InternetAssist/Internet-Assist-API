@@ -89,6 +89,9 @@ class BlogIngestSchema(Schema):
     author_name = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=150))
     tags        = fields.List(fields.String(validate=validate.Length(max=50)), load_default=list, validate=validate.Length(max=20))
     cover_image_url = fields.String(load_default=None, allow_none=True, validate=[validate.Length(max=1024), _HTTP_URL])
+    # Inline image: raw base64 or a data: URL (data:image/png;base64,...).
+    # ~8 MB of image -> ~11 MB base64.
+    cover_image_base64 = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=11_500_000))
 
 
 class BlogPostPatchSchema(Schema):

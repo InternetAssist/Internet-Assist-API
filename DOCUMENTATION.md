@@ -166,7 +166,8 @@ without an explicit blueprint `url_prefix`, and none is set).
 | GET | `/job-postings` | Active postings only |
 | POST | `/remote-support-request` | Creates an external ticket |
 | GET | `/job-postings`, `/projects` | Public listings (the latter lives in `admin/routes.py` but is unauthenticated) |
-| POST | `/blog/ingest` | API-key auth (`X-API-Key: $BLOG_INGEST_API_KEY`), 30/hour. Body: `title`, `body` (required), `slug`, `excerpt`, `author_name`, `tags`, `cover_image_url`. Always saved as `draft`; an admin reviews and publishes it in the admin UI. Returns `{id, slug, status}`. |
+| POST | `/blog/ingest` | API-key auth (`X-API-Key: $BLOG_INGEST_API_KEY`), 30/hour. Body: `title`, `body` (required), `slug`, `excerpt`, `author_name`, `tags`, `cover_image_url`, `cover_image_base64` (raw base64 or `data:image/...;base64,` URL; JPG/PNG/WebP/GIF, ≤8 MB). Always saved as `draft`; an admin reviews and publishes it in the admin UI. Returns `{id, slug, status, cover_image_url}`. |
+| POST | `/blog/ingest/<post_id>/image` | Same API key. `multipart/form-data` field `image` sets the cover of a **draft** post (404 once published). |
 | GET | `/`, `/healthz`, `/readyz` | Health checks |
 | GET | `/settings/season` | Public read of the visitor-facing season toggle |
 | GET | `/media/projects/<file_name>` | Decrypts and streams a project image |
