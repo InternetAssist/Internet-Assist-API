@@ -805,6 +805,12 @@ def _slugify(value: str) -> str:
     return slug or 'post'
 
 
+def _archived_slug(post: BlogPost) -> str:
+    """Slug an archived post is parked on, so the readable slug is free for
+    reuse. Archived posts are never served publicly, so this URL is not seen."""
+    return f"{post.slug[:200]}--archived-{post.id[:8]}"
+
+
 def _unique_slug(base_slug: str, exclude_id: str | None = None) -> str:
     slug = base_slug
     suffix = 2
@@ -812,7 +818,14 @@ def _unique_slug(base_slug: str, exclude_id: str | None = None) -> str:
         query = BlogPost.query.filter_by(slug=slug)
         if exclude_id:
             query = query.filter(BlogPost.id != exclude_id)
-        if not query.first():
+        holder = query.first()
+        if not holder:
+            return slug
+        if holder.status == 'archived' and '--archived-' not in holder.slug:
+            # An archived post (the admin "delete" is a soft delete) should
+            # not block a live post from taking its slug: park it aside.
+            holder.slug = _archived_slug(holder)
+            db.session.flush()
             return slug
         slug = f"{base_slug}-{suffix}"
         suffix += 1
@@ -920,6 +933,8 @@ def delete_blog_post(post_id):
         return envelope(error={'code': 'not_found', 'message': 'Blog post not found', 'details': None}, status=404)
     old_status = post.status
     post.status = 'archived'
+    if '--archived-' not in post.slug:
+        post.slug = _archived_slug(post)  # release the slug for reuse
     db.session.commit()
     log_audit_action(
         actor_user_id=g.current_user.id,
