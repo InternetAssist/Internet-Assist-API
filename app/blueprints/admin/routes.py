@@ -241,6 +241,7 @@ def _serialize_job(item: JobApplication) -> dict:
         'cover_letter': item.cover_letter,
         'has_cv': bool(item.cv_blob_url),
         'status': item.status,
+        'recaptcha_verified': item.recaptcha_verified,
         'created_at': item.created_at.isoformat(),
         'updated_at': item.updated_at.isoformat(),
     }
@@ -421,7 +422,9 @@ def patch_job(payload, job_id):
         diff={'status': {'old': old_status, 'new': new_status}},
         ip=request.remote_addr,
     )
-    if old_status != new_status:
+    # Never email an address that failed reCAPTCHA (False): it may belong to
+    # someone else. None = submitted before verification was recorded.
+    if old_status != new_status and job.recaptcha_verified is not False:
         try:
             send_job_status_update(
                 recipient_email=job.email,

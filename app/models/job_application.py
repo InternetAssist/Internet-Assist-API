@@ -16,6 +16,10 @@ class JobApplication(db.Model):
     position = db.Column(db.String(255), nullable=False)
     cover_letter = db.Column(db.Text, nullable=True)
     cv_blob_url = db.Column(db.String(1024), nullable=True)
+    # reCAPTCHA result at submission: True = verified, False = unverified
+    # (no token, plausible Origin). None = submitted before this was recorded.
+    # Unverified addresses are never emailed (status updates included).
+    recaptcha_verified = db.Column(db.Boolean, nullable=True)
     status = db.Column(db.String(30), default='new', nullable=False, index=True)
     ticket_id = db.Column(db.String(36), nullable=True)
     ticket_ref = db.Column(db.String(20), nullable=True)
