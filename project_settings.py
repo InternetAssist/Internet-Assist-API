@@ -108,6 +108,9 @@ class BaseConfig:
     # so they can't use up the places that verified applicants rely on.
     JOB_APPLICATIONS_DAILY_CAP = int(os.getenv('JOB_APPLICATIONS_DAILY_CAP', '50'))
     JOB_APPLICATIONS_UNVERIFIED_DAILY_CAP = int(os.getenv('JOB_APPLICATIONS_UNVERIFIED_DAILY_CAP', '10'))
+    # Shared secret for POST /blog/ingest (automation creates draft posts).
+    # Empty disables the endpoint. Generate with secrets.token_urlsafe(48).
+    BLOG_INGEST_API_KEY = os.getenv('BLOG_INGEST_API_KEY', '').strip()
     JSON_SORT_KEYS = False
     APPINSIGHTS_CONNECTION_STRING = os.getenv('APPINSIGHTS_CONNECTION_STRING', '')
 

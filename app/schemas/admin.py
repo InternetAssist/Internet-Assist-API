@@ -75,6 +75,26 @@ class BlogPostCreateSchema(BaseSchema):
     status      = fields.String(load_default=None, allow_none=True, validate=validate.OneOf(['draft', 'published']))
 
 
+class BlogIngestSchema(Schema):
+    """POST /blog/ingest: automation-created posts. `body` is Markdown (the
+    site renders it with react-markdown; raw HTML shows as text). Unknown keys (notably
+    `status`) are dropped: ingested posts are always saved as drafts for an
+    admin to review and publish."""
+    class Meta:
+        unknown = EXCLUDE
+
+    title       = fields.String(required=True, validate=validate.Length(min=2, max=255))
+    slug        = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=255))
+    excerpt     = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=2000))
+    body        = fields.String(required=True, validate=validate.Length(min=10, max=200_000))
+    author_name = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=150))
+    tags        = fields.List(fields.String(validate=validate.Length(max=50)), load_default=list, validate=validate.Length(max=20))
+    cover_image_url = fields.String(load_default=None, allow_none=True, validate=[validate.Length(max=1024), _HTTP_URL])
+    # Inline image: raw base64 or a data: URL (data:image/png;base64,...).
+    # ~8 MB of image -> ~11 MB base64.
+    cover_image_base64 = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=11_500_000))
+
+
 class BlogPostPatchSchema(Schema):
     """Lenient schema for PATCH /admin/blog/:id.
     All fields optional, no strict min-lengths, unknown keys are silently dropped."""

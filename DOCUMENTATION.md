@@ -126,6 +126,7 @@ can't send `application/json`).
 | `PUBLIC_CONTACT_EMAIL` / `PUBLIC_CONTACT_PHONE` | no | Shown in emails. |
 | `REDIS_URL` | no | Rate-limiter storage backend for multi-worker deployments (defaults to in-memory, which is per-process only). |
 | `APPINSIGHTS_CONNECTION_STRING` | no | Azure App Insights, if used. |
+| `BLOG_INGEST_API_KEY` | no | Shared secret for `POST /blog/ingest` (automation creates **draft** blog posts via the `X-API-Key` header). Empty disables the endpoint. |
 
 Generate a `SECRET_KEY`/`JWT_SECRET_KEY`: `python3 -c "import secrets; print(secrets.token_hex(32))"`
 Generate a `MEDIA_ENCRYPTION_KEY`: `python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
@@ -165,6 +166,8 @@ without an explicit blueprint `url_prefix`, and none is set).
 | GET | `/job-postings` | Active postings only |
 | POST | `/remote-support-request` | Creates an external ticket |
 | GET | `/job-postings`, `/projects` | Public listings (the latter lives in `admin/routes.py` but is unauthenticated) |
+| POST | `/blog/ingest` | API-key auth (`X-API-Key: $BLOG_INGEST_API_KEY`), 30/hour. Body: `title`, `body` (required; **Markdown**, rendered with react-markdown - raw HTML shows as text), `slug`, `excerpt`, `author_name`, `tags`, `cover_image_url`, `cover_image_base64` (raw base64 or `data:image/...;base64,` URL; JPG/PNG/WebP/GIF, ≤8 MB). Always saved as `draft`; an admin reviews and publishes it in the admin UI. Returns `{id, slug, status, cover_image_url}`. |
+| POST | `/blog/ingest/<post_id>/image` | Same API key. `multipart/form-data` field `image` sets the cover of a **draft** post (404 once published). |
 | GET | `/`, `/healthz`, `/readyz` | Health checks |
 | GET | `/settings/season` | Public read of the visitor-facing season toggle |
 | GET | `/media/projects/<file_name>` | Decrypts and streams a project image |
