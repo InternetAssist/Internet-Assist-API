@@ -75,6 +75,22 @@ class BlogPostCreateSchema(BaseSchema):
     status      = fields.String(load_default=None, allow_none=True, validate=validate.OneOf(['draft', 'published']))
 
 
+class BlogIngestSchema(Schema):
+    """POST /blog/ingest: automation-created posts. Unknown keys (notably
+    `status`) are dropped: ingested posts are always saved as drafts for an
+    admin to review and publish."""
+    class Meta:
+        unknown = EXCLUDE
+
+    title       = fields.String(required=True, validate=validate.Length(min=2, max=255))
+    slug        = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=255))
+    excerpt     = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=2000))
+    body        = fields.String(required=True, validate=validate.Length(min=10, max=200_000))
+    author_name = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=150))
+    tags        = fields.List(fields.String(validate=validate.Length(max=50)), load_default=list, validate=validate.Length(max=20))
+    cover_image_url = fields.String(load_default=None, allow_none=True, validate=[validate.Length(max=1024), _HTTP_URL])
+
+
 class BlogPostPatchSchema(Schema):
     """Lenient schema for PATCH /admin/blog/:id.
     All fields optional, no strict min-lengths, unknown keys are silently dropped."""
