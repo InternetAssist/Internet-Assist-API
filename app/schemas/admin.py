@@ -76,7 +76,8 @@ class BlogPostCreateSchema(BaseSchema):
 
 
 class BlogIngestSchema(Schema):
-    """POST /blog/ingest: automation-created posts. Unknown keys (notably
+    """POST /blog/ingest: automation-created posts. `body` is Markdown (the
+    site renders it with react-markdown; raw HTML shows as text). Unknown keys (notably
     `status`) are dropped: ingested posts are always saved as drafts for an
     admin to review and publish."""
     class Meta:
