@@ -18,12 +18,29 @@ _REQUEST_ID_RE = re.compile(r'^[a-zA-Z0-9\-]{8,36}$')
 _SAFE_METHODS = {'GET', 'HEAD', 'OPTIONS'}
 
 
+def require_app_env() -> None:
+    """Server entry points (wsgi.py, passenger_wsgi.py, waitress_server.py)
+    call this first: a server must say which environment it is, so a missing
+    APP_ENV can't silently start in development mode with the placeholder
+    secret key. `python run.py` (local development) doesn't need it."""
+    if not os.getenv('APP_ENV', '').strip():
+        raise RuntimeError('APP_ENV is not set. Set APP_ENV=production in .env (or development/testing).')
+
+
 def create_app() -> Flask:
     configure_logging()
     app = Flask(__name__)
 
-    env = os.getenv('APP_ENV', 'development').lower()
-    config_class = config_by_name.get(env, config_by_name['development'])
+    # Normalised exactly as project_settings.py does for the cookie flags.
+    raw_env = os.getenv('APP_ENV', 'development')
+    env = raw_env.strip().lower()
+    if env not in config_by_name:
+        # Refuse to start rather than fall back to development, which would
+        # skip the production secret checks (e.g. APP_ENV=prod or a typo).
+        raise RuntimeError(
+            f'APP_ENV={raw_env!r} is not recognised. Use one of: {", ".join(sorted(config_by_name))}.'
+        )
+    config_class = config_by_name[env]
     app.config.from_object(config_class)
     app.config['APP_ENV'] = env
 

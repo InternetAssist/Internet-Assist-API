@@ -8,7 +8,9 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from waitress import serve  # noqa: E402
-from app import create_app  # noqa: E402
+from app import create_app, require_app_env  # noqa: E402
+
+require_app_env()
 
 application = create_app()
 
