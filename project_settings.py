@@ -104,7 +104,10 @@ class BaseConfig:
     ADMIN_ROLE_RECHECK_SECONDS = int(os.getenv('ADMIN_ROLE_RECHECK_SECONDS', '300'))
 
     # Accepted job applications per rolling 24 hours (bounds stored CVs).
+    # Unverified submissions (no reCAPTCHA token) have their own, smaller cap,
+    # so they can't use up the places that verified applicants rely on.
     JOB_APPLICATIONS_DAILY_CAP = int(os.getenv('JOB_APPLICATIONS_DAILY_CAP', '50'))
+    JOB_APPLICATIONS_UNVERIFIED_DAILY_CAP = int(os.getenv('JOB_APPLICATIONS_UNVERIFIED_DAILY_CAP', '10'))
     JSON_SORT_KEYS = False
     APPINSIGHTS_CONNECTION_STRING = os.getenv('APPINSIGHTS_CONNECTION_STRING', '')
 

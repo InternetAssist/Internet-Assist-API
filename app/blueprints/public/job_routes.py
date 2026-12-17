@@ -7,6 +7,7 @@ from uuid import uuid4
 from datetime import datetime, timedelta, timezone
 
 from flask import current_app, request
+from sqlalchemy import or_
 
 log = logging.getLogger(__name__)
 from flask_smorest import Blueprint
@@ -51,10 +52,19 @@ def create_job(payload):
 
     # Bound the CVs stored per day: each one is kept on disk until an admin
     # deletes it, so unlimited submissions could fill the server's disk.
-    cap = current_app.config.get('JOB_APPLICATIONS_DAILY_CAP', 50)
+    # Verified and unverified submissions have separate caps, so scripted
+    # token-less requests can't use up the places real applicants need.
+    verified = verdict == VERIFIED
     since = datetime.now(timezone.utc) - timedelta(days=1)
-    if cap > 0 and JobApplication.query.filter(JobApplication.created_at >= since).count() >= cap:
-        log.warning('Job application daily cap reached (%s)', cap)
+    recent = JobApplication.query.filter(JobApplication.created_at >= since)
+    if verified:
+        cap = current_app.config.get('JOB_APPLICATIONS_DAILY_CAP', 50)
+        bucket = recent.filter(or_(JobApplication.recaptcha_verified.is_(True), JobApplication.recaptcha_verified.is_(None)))
+    else:
+        cap = current_app.config.get('JOB_APPLICATIONS_UNVERIFIED_DAILY_CAP', 10)
+        bucket = recent.filter(JobApplication.recaptcha_verified.is_(False))
+    if (cap <= 0 and not verified) or (cap > 0 and bucket.count() >= cap):
+        log.warning('Job application daily cap reached (%s, verified=%s)', cap, verified)
         return error_envelope(
             'too_many_applications',
             'We are receiving a very high number of applications right now. Please email your CV to us instead.',
@@ -87,6 +97,7 @@ def create_job(payload):
         cover_letter=payload.get('cover_letter'),
         cv_blob_url=cv_file_name,
         status='new',
+        recaptcha_verified=verified,
     )
     db.session.add(application)
     db.session.commit()
@@ -106,7 +117,7 @@ def create_job(payload):
             fields=fields,
             cv_file_name=cv_file_name,
             cv_original_name=cv_original_name,
-            confirm_applicant=verdict == VERIFIED,
+            confirm_applicant=verified,
         )
     except Exception:
         pass
